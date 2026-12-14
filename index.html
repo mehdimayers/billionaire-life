@@ -1,0 +1,890 @@
+
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billionaire Life Simolator-BLS</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: Arial, sans-serif;
+  background: #101820;
+}
+#ui {
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  color: rgb(45, 45, 45);
+  background: #90949880;
+  padding: 15px 20px;
+  border-radius: 12px;
+  line-height: 1.8;
+  z-index: 2;
+}
+#help {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  color: rgb(136, 136, 136);
+  background: #ffffff00;
+  padding: 12px 16px;
+  border-radius: 10px;
+  z-index: 2;
+}
+#message {
+  color: #fff200;
+  font-weight: bold;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <b>پول همه چیزه🤑</b><br>
+  💰 پول: €<span id="money">0</span><br> کارکار کار!<br>
+  <span id="message">به شهر خوش آمدی!</span>
+</div>
+
+<div id="help">
+ <br>نسخه:0.0.48
+ <br>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 1,1000);
+
+const camera = new THREE.PerspectiveCamera(
+  65, window.innerWidth / window.innerHeight, 0.1, 2000
+);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// نورپردازی
+scene.add(new THREE.HemisphereLight(0xffffff, 0x526070, 2));
+
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(20, 35, 15);
+sun.castShadow = true;
+scene.add(sun);
+// بارگذاری تاکسی سه‌بعدی
+const taxiLoader = new GLTFLoader();
+
+let taxi = null;
+let taxiPivot = null;
+taxiLoader.load(
+  './yellow-city-cab.glb',
+  function (gltf) {
+    taxi = gltf.scene;
+
+    taxi.scale.set(1,1,1);
+    taxi.position.set(0, 0.10, -5);
+
+    taxi.traverse(function (object) {
+      if (object.isMesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+const taxiBox = new THREE.Box3().setFromObject(taxi);
+const taxiSize = new THREE.Vector3();
+
+taxiBox.getSize(taxiSize);
+
+console.log('Taxi dimensions:', taxiSize);
+console.log('Taxi bounds:', taxiBox.min, taxiBox.max);
+   
+
+
+// ساخت نقطه چرخش نزدیک محور چرخ‌های جلو
+const frontAxleZ = taxiBox.max.z - 1.0;
+
+taxiPivot = new THREE.Group();
+
+taxiPivot.position.set(
+  taxi.position.x,
+  taxi.position.y,
+  frontAxleZ
+);
+
+// انتقال مدل به داخل گروه
+scene.add(taxiPivot);
+
+taxiPivot.add(taxi);
+
+taxi.position.sub(taxiPivot.position);
+
+
+   document.getElementById('message').textContent = 'تاکسی وارد شهر شد!';
+  },
+  undefined,
+  function (error) {
+    console.error('Taxi loading error:', error);
+  }
+);
+
+// =================================
+// فونداسیون شهر BILLIONAIRE LIFE
+// =================================
+
+// زمین بزرگ شهر
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(1300, 1300),
+  new THREE.MeshStandardMaterial({
+    color: 0x527b59,
+    roughness: 1
+  })
+);
+
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+// =================================
+// دریای بزرگ جنوب شهر
+// =================================
+
+const ocean = new THREE.Mesh(
+  new THREE.PlaneGeometry(1400, 800),
+  new THREE.MeshStandardMaterial({
+    color: 0x087fa5,
+    roughness: 0.25,
+    metalness: 0.1
+  })
+);
+
+ocean.rotation.x = -Math.PI / 2;
+ocean.position.set(0, 0.03, 850);
+ocean.receiveShadow = true;
+scene.add(ocean);
+// لیست جاده‌ها
+const roads = [];
+
+// متریال آسفالت
+const asphaltMaterial = new THREE.MeshStandardMaterial({
+  color: 0x292f36,
+  roughness: 0.95
+});
+
+// متریال خط‌کشی
+const lineMaterial = new THREE.MeshStandardMaterial({
+  color: 0xe9e5d5,
+  roughness: 0.8
+});
+// ساخت خط وسط جاده به صورت قطعه‌ای
+
+function addRoadLine(length, fixedPosition, horizontal, crossings) {
+
+  const dashLength = 4;
+  const gapLength = 4;
+  const period = dashLength + gapLength;
+
+  // مرتب‌سازی محل تقاطع‌ها
+  crossings.sort((a, b) => a.position - b.position);
+
+  // محدوده‌های ممنوعه برای خط‌کشی
+  const blocked = crossings.map(crossing => ({
+    start: crossing.position - crossing.gap,
+    end: crossing.position + crossing.gap
+  }));
+
+  // ساخت خط‌چین
+  for (let start = -length / 2; start < length / 2; start += period) {
+
+    const end = Math.min(start + dashLength, length / 2);
+
+    // بررسی تداخل خط با تقاطع
+    const overlaps = blocked.some(area =>
+      start < area.end && end > area.start
+    );
+
+    if (overlaps) continue;
+
+    const line = new THREE.Mesh(
+      horizontal
+        ? new THREE.BoxGeometry(dashLength, 0.015, 0.18)
+        : new THREE.BoxGeometry(0.18, 0.015, dashLength),
+      lineMaterial
+    );
+
+    line.position.set(
+      horizontal ? (start + end) / 2 : fixedPosition,
+      0.13,
+      horizontal ? fixedPosition : (start + end) / 2
+    );
+
+    scene.add(line);
+  }
+}
+
+
+ // ساخت جاده افقی
+function horizontalRoad(z, width = 12) {
+  const roadMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(900, 0.12, width),
+    asphaltMaterial
+  );
+
+  roadMesh.position.set(0, 0.03, z);
+  roadMesh.receiveShadow = true;
+  scene.add(roadMesh);
+
+  roads.push(roadMesh);
+
+  // خط وسط با توقف در تقاطع‌ها
+  addRoadLine(900, z, true, [
+    { position: -120, gap: 7 },
+    { position: 0, gap: 8 },
+    { position: 120, gap: 7 }
+  ]);
+}
+
+// ساخت جاده عمودی
+function verticalRoad(x, width = 12) {
+  const roadMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 0.12, 800),
+    asphaltMaterial
+  );
+
+  roadMesh.position.set(x, 0.03, 0);
+  roadMesh.receiveShadow = true;
+  scene.add(roadMesh);
+
+  roads.push(roadMesh);
+
+  // خط وسط با توقف در تمام تقاطع‌ها
+  addRoadLine(800, x, false, [
+    { position: -120, gap: 7 },
+    { position: 0, gap: 8 },
+    { position: 120, gap: 7 },
+    { position: 390, gap: 5 }
+  ]);
+}
+
+// خیابان‌های اصلی
+horizontalRoad(0, 14);
+horizontalRoad(120, 12);
+horizontalRoad(-120, 12);
+
+verticalRoad(0, 14);
+verticalRoad(120, 12);
+verticalRoad(-120, 12);
+
+// جاده ساحلی
+horizontalRoad(390, 8);
+
+// مرزبندی اولیه محله‌ها
+// فعلاً ساختمان‌ها را اضافه نمی‌کنیم.
+const districts = [
+  { name: "Downtown", x: 0, z: 0 },
+  { name: "Coastal District", x: 150, z: 150 },
+  { name: "Financial District", x: -150, z: -150 },
+  { name: "Residential District", x: 150, z: -150 },
+  { name: "Industrial District", x: -150, z: 150 }
+];
+
+// آرایه ساختمان‌ها برای سیستم برخورد
+const buildings = [];
+
+// =================================
+// اولین ساختمان شهر: خیابان تجاری
+// =================================
+
+const cityLoader = new GLTFLoader();
+
+cityLoader.load('./french-bakery-row-clean.glb', function(gltf) {
+
+ 
+const shopPositions = [
+ { x: 60.5, z: 36, rotation: Math.PI }, // Downtown
+  { x: 179.5, z: -155 }   // Residential
+];
+
+shopPositions.forEach(function(pos) {
+  const shop = gltf.scene.clone(true);
+
+  shop.scale.set(0.97,0.97,0.97);
+  shop.position.set(pos.x, -1.91, pos.z);
+  shop.rotation.y = pos.rotation ?? 0;
+
+  shop.traverse(function(object) {
+    if (object.isMesh) {
+      object.castShadow = true;
+      object.receiveShadow = true;
+    }
+  });
+
+  scene.add(shop);
+});
+
+console.log('All 4 French Bakery branches loaded!');
+
+
+  console.log('High Street Shops loaded!');
+});
+
+// شخصیت بازیکن سه‌بعدی
+const player = new THREE.Group();
+
+let characterModel = null;
+let mixer = null;
+
+let idleAction = null;
+let walkAction = null;
+let runAction = null;
+let currentAction = null;
+// سیستم پرش
+let verticalVelocity = 0;
+const jumpForce = 10;
+const gravity =20;
+let isJumping = false;
+// سیستم تعویض انیمیشن
+function changeAnimation(newAction) {
+  if (!newAction || currentAction === newAction) return;
+
+  newAction.reset();
+  newAction.play();
+
+  if (currentAction) {
+    newAction.crossFadeFrom(currentAction, 0.25, true);
+  }
+
+  currentAction = newAction;
+}
+// سیستم مسافر تاکسی
+let passenger = null;
+let passengerModel = null;
+let passengerMixer = null;
+
+let passengerWaiting = false;
+let passengerOnBoard = false;
+let passengerDestination = null;
+
+let taxiFare = 100;
+// مقصدهای مختلف تاکسی در شهر
+const taxiDestinations = [
+  { x: -180, z: 0 },
+  { x: 180, z: 0 },
+  { x: 0, z: -180 },
+  { x: 0, z: 180 },
+  { x: -120, z: 60 },
+  { x: 120, z: 60 },
+  { x: -120, z: -60 },
+  { x: 120, z: -60 },
+  { x: 60, z: 120 },
+  { x: -60, z: 120 },
+  { x: 60, z: -120 },
+  { x: -60, z: -120 },
+  { x: 0, z: 390 }
+];
+// نشانگر مقصد مسافر
+const destinationMarker = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.7, 0.7, 0.25, 24),
+  new THREE.MeshStandardMaterial({
+    color: 0x00ff44,
+    emissive: 0x006622
+  })
+);
+
+destinationMarker.position.set(45, 0.2, -40);
+destinationMarker.visible = false;
+
+scene.add(destinationMarker);
+// بارگذاری مدل مسافر
+const passengerLoader = new GLTFLoader();
+
+passengerLoader.load(
+  './casual-man.glb',
+  function (gltf) {
+
+    passengerModel = gltf.scene;
+
+    passengerModel.scale.set(1.1, 1.1, 1.1);
+
+    passengerModel.traverse(function (object) {
+      if (object.isMesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    passenger = new THREE.Group();
+    passenger.add(passengerModel);
+
+    passenger.visible = false;
+    scene.add(passenger);
+
+    // انیمیشن انتظار مسافر
+    passengerMixer = new THREE.AnimationMixer(passengerModel);
+    console.log(
+  'Passenger animations:',
+  gltf.animations.map(animation => animation.name)
+);
+
+    if (gltf.animations.length > 0) {
+      const idlePassenger = passengerMixer.clipAction(
+        gltf.animations[0]
+      );
+
+      idlePassenger.play();
+    }
+
+    console.log('Passenger loaded successfully!');
+  },
+  undefined,
+  function (error) {
+    console.error('Passenger loading error:', error);
+  }
+);
+const characterLoader = new GLTFLoader();
+
+characterLoader.load(
+  './casual-man.glb',
+  function (gltf) {
+    characterModel = gltf.scene;
+
+    // سیستم انیمیشن
+    mixer = new THREE.AnimationMixer(characterModel);
+
+    idleAction = mixer.clipAction(gltf.animations[0]);
+    walkAction = mixer.clipAction(gltf.animations[1]);
+    runAction = mixer.clipAction(gltf.animations[2]);
+
+    changeAnimation(idleAction);
+
+    // اندازه شخصیت
+    characterModel.scale.set(1.1,1.1,1.1);
+
+    // تنظیم سایه‌ها
+    characterModel.traverse(function (object) {
+      if (object.isMesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    player.add(characterModel);
+
+    console.log('Character animations:', gltf.animations);
+
+    document.getElementById('message').textContent =
+     'سیستم رانندگی اضافه شد!';
+  },
+  undefined,
+  function (error) {
+    console.error('Character loading error:', error);
+  }
+);
+
+player.position.set(0,0.07,0.6);
+scene.add(player);
+
+
+const legs = [];
+
+// محل کار
+const job = new THREE.Group();
+
+const marker = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.2, 1.2, 0.18, 32),
+  new THREE.MeshStandardMaterial({
+    color: 0x00ff75,
+    emissive: 0x006622
+  })
+);
+marker.position.y = 0.12;
+job.add(marker);
+
+const jobText = new THREE.Mesh(
+  new THREE.BoxGeometry(0.9, 1.5, 0.15),
+  new THREE.MeshStandardMaterial({ color: 0xffd447 })
+);
+jobText.position.y = 1.2;
+job.add(jobText);
+
+job.position.set(5, 0, 5);
+scene.add(job);
+// کنترل‌ها
+const keys = {};
+let yaw = 0;
+let dragging = false;
+let lastX = 0;
+let money = 0;
+let isInTaxi = false;
+let taxiJobActive = false;
+let taxiSteering = 0;
+let taxiSpeed = 0;
+const taxiMaxSpeed = 18;
+const taxiAcceleration = 10;
+const taxiTurnSpeed = 2;
+
+window.addEventListener('keydown', e => {
+  console.log('کلید فشرده شد:', e.key);
+  keys[e.key.toLowerCase()] = true;
+keys[e.code.toLowerCase()] = true;
+  if (e.code === 'Space' && !isJumping) {
+    verticalVelocity = jumpForce;
+    isJumping = true;
+  }// شروع و پایان شیفت تاکسی
+if (e.code === 'KeyT' && isInTaxi) {
+
+  taxiJobActive = !taxiJobActive;
+
+  if (taxiJobActive) {
+    document.getElementById('message').textContent =
+      '🚕 شیفت تاکسی شروع شد! منتظر مسافر باش.';
+  } else {
+    document.getElementById('message').textContent =
+      'شیفت تاکسی به پایان رسید!';
+  }
+
+}
+
+  
+if (e.code === 'KeyE') {
+
+  // اگر داخل تاکسی هستیم، پیاده شو
+  if (isInTaxi) {
+    isInTaxi = false;
+
+    player.position.copy(taxi.position);
+    player.position.x += 2;
+
+    if (characterModel) {
+      characterModel.visible = true;
+    }
+
+    document.getElementById('message').textContent =
+      'از تاکسی پیاده شدی!';
+
+    return;
+  }
+
+  // بررسی نزدیک بودن به تاکسی
+  console.log('Taxi:', taxi);
+console.log('Taxi distance:', taxi ? player.position.distanceTo(taxi.position) : 'Taxi not loaded');
+  if (taxi && player.position.distanceTo(taxi.position) < 7) {
+    isInTaxi = true;
+
+    player.position.copy(taxi.position);
+
+    if (characterModel) {
+      characterModel.visible = false;
+    }
+
+    document.getElementById('message').textContent =
+      'سوار تاکسی شدی! برای شروع شیفت T را بزن.';
+
+    return;
+  }
+
+  // سیستم شغل قبلی
+  const distance = player.position.distanceTo(job.position);
+  const now = Date.now();
+
+  if (distance < 4 && now - lastEarn > 1200) {
+    money += 25;
+    lastEarn = now;
+
+    document.getElementById('money').textContent = money;
+    document.getElementById('message').textContent =
+      'آفرین! €25 درآمد کسب کردی!';
+  } else if (distance >= 4) {
+    document.getElementById('message').textContent =
+      'به تاکسی یا علامت سبز نزدیک شو!';
+  }
+}
+
+});
+
+window.addEventListener('keyup', e => {
+  keys[e.key.toLowerCase()] = false;
+  keys[e.code.toLowerCase()] = false;
+});
+
+renderer.domElement.addEventListener('mousedown', e => {
+  dragging = true;
+  lastX = e.clientX;
+});
+
+window.addEventListener('mouseup', () => dragging = false);
+
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  yaw -= (e.clientX - lastX) * 0.006;
+  lastX = e.clientX;
+});
+
+// دوربین و حرکت
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const delta = Math.min(clock.getDelta(),);
+  if (characterModel && mixer) {
+  mixer.update(delta);
+}
+// به‌روزرسانی انیمیشن مسافر
+if (passengerMixer) {
+  passengerMixer.update(delta);
+}
+const speed = (keys['shift'] ? 13 : 7) * delta;
+// محاسبه پرش
+if (!isInTaxi && isJumping) {
+  player.position.y += verticalVelocity * delta;
+  verticalVelocity -= gravity * delta;
+
+  if (player.position.y <= 0) {
+    player.position.y = 0;
+    verticalVelocity = 0;
+    isJumping = false;
+  }
+}
+  let forward = 0;
+  let side = 0;
+
+ // کنترل با کیبورد انگلیسی و فارسی
+// کنترل با کلیدهای فیزیکی کیبورد
+if (keys['keyw']) forward += 1;
+if (keys['keys']) forward -= 1;
+if (keys['keya']) side -= 1;
+if (keys['keyd']) side += 1;
+const moving = !isInTaxi && (forward !== 0 || side !== 0);
+const running = keys['shift'];
+
+if (characterModel && mixer) {
+  if (!moving) {
+    changeAnimation(idleAction);
+  } else if (running) {
+    changeAnimation(runAction);
+  } else {
+    changeAnimation(walkAction);
+  }
+}
+// سیستم ظاهر شدن مسافر
+if (taxiJobActive && !passengerWaiting && !passengerOnBoard && passenger) {
+
+  passenger.position.set(5, 0.07, -10);
+  passenger.visible = true;
+
+  passengerWaiting = true;
+
+  document.getElementById('message').textContent =
+    '🚶 یک مسافر منتظرته! برو دنبالش.';
+}// بررسی نزدیک شدن تاکسی به مسافر
+if (
+  isInTaxi &&
+  passengerWaiting &&
+  !passengerOnBoard &&
+  passenger
+) {
+  const passengerDistance = taxi.position.distanceTo(
+    passenger.position
+  );
+
+  if (passengerDistance < 3) {
+
+    passengerWaiting = false;
+    passengerOnBoard = true;
+    // تعیین مقصد مسافر
+// انتخاب تصادفی مقصد مسافر
+let randomDestination;
+
+do {
+  randomDestination = taxiDestinations[
+    Math.floor(Math.random() * taxiDestinations.length)
+  ];
+} while (
+  Math.abs(randomDestination.x - taxi.position.x) < 30 &&
+  Math.abs(randomDestination.z - taxi.position.z) < 30
+);
+
+passengerDestination = new THREE.Vector3(
+  randomDestination.x,
+  0.07,
+  randomDestination.z
+);
+destinationMarker.position.set(
+  randomDestination.x,
+  0.2,
+  randomDestination.z
+);
+
+destinationMarker.visible = true;
+destinationMarker.visible = true;
+
+document.getElementById('message').textContent =
+  'مسافر سوار شد! مقصد: نقطه مشخص‌شده در شهر. 🚕';
+
+    passenger.visible = false;
+
+    document.getElementById('message').textContent =
+      'مسافر سوار شد! حالا باید به مقصد برسونیش. 🚕';
+  }
+}
+// بررسی رسیدن به مقصد مسافر
+if (
+  isInTaxi &&
+  passengerOnBoard &&
+  passengerDestination &&
+  taxi
+) {
+  const destinationDistance = taxi.position.distanceTo(
+    passengerDestination
+  );
+
+  if (destinationDistance < 3) {
+
+    // پیاده شدن مسافر
+    passengerOnBoard = false;
+    passengerDestination = null;
+
+    // نمایش مسافر کنار تاکسی
+    passenger.position.copy(taxi.position);
+    passenger.position.x += 2;
+    passenger.visible = true;
+
+    // مخفی کردن نشانگر مقصد
+    destinationMarker.visible = false;
+
+    // پرداخت کرایه
+    money += taxiFare;
+
+    document.getElementById('money').textContent = money;
+
+    document.getElementById('message').textContent =
+      '🎉 مسافر را به مقصد رساندی! €' + taxiFare + ' دریافت کردی.';
+  }
+}
+if (isInTaxi && taxi) {
+
+  // شتاب و ترمز
+  if (keys['keyw']) {
+    taxiSpeed += taxiAcceleration * delta;
+  } else if (keys['keys']) {
+    taxiSpeed -= taxiAcceleration * delta;
+  } else {
+  taxiSpeed *= 0.90;
+
+  if (Math.abs(taxiSpeed) < 0.15) {
+    taxiSpeed = 0;
+  }
+}
+
+  taxiSpeed = THREE.MathUtils.clamp(
+    taxiSpeed,
+    -taxiMaxSpeed / 2,
+    taxiMaxSpeed
+  );
+
+ // فرمان نرم تاکسی
+let steeringInput = 0;
+
+if (keys['keya']) steeringInput = 1;
+if (keys['keyd']) steeringInput = -1;
+
+taxiSteering = THREE.MathUtils.damp(
+  taxiSteering,
+  steeringInput,
+  3,
+  delta
+);
+
+// چرخش تدریجی تاکسی
+if (Math.abs(taxiSpeed) > 0.2) {
+  taxi.rotation.y +=
+    taxiSteering *
+    taxiTurnSpeed *
+    delta *
+    Math.sign(taxiSpeed);
+}
+  const taxiDirection = new THREE.Vector3(0, 0, 1);
+  taxiDirection.applyAxisAngle(
+    new THREE.Vector3(0, 1, 0),
+    taxi.rotation.y
+  );
+
+  taxi.position.addScaledVector(taxiDirection, taxiSpeed * delta);
+
+} else if (moving) {
+
+  const direction = new THREE.Vector3(
+    side, 0, -forward
+  ).normalize();
+
+  direction.applyAxisAngle(
+    new THREE.Vector3(0, 1, 0), yaw
+  );
+
+  const nextPosition = player.position.clone()
+    .addScaledVector(direction, speed);
+
+  const blocked = buildings.some(b =>
+    Math.abs(nextPosition.x - b.x) < b.halfX &&
+    Math.abs(nextPosition.z - b.z) < b.halfZ
+  );
+
+  if (!blocked) {
+    player.position.copy(nextPosition);
+  }
+
+  player.rotation.y = Math.atan2(direction.x, direction.z);
+
+} else {
+  legs.forEach(leg => leg.rotation.x = 0);
+}
+
+  {
+    legs.forEach(leg => leg.rotation.x = 0);
+  }
+
+  // محدودیت شهر
+  player.position.x = THREE.MathUtils.clamp(player.position.x, -600, 600);
+  player.position.z = THREE.MathUtils.clamp(player.position.z, -600, 600);
+
+  // دوربین سوم‌شخص
+const cameraOffset = new THREE.Vector3(
+  Math.sin(yaw) * (isInTaxi ? 10 : 8),
+  isInTaxi ? 4 : 3,
+  Math.cos(yaw) * (isInTaxi ? 10 : 8)
+);
+
+let cameraTarget;
+
+if (isInTaxi && taxiPivot && taxi) {
+  cameraTarget = taxi.getWorldPosition(new THREE.Vector3())
+    .add(new THREE.Vector3(0, 1.5, 0));
+} else {
+  cameraTarget = player.position.clone()
+    .add(new THREE.Vector3(0, 1, 0));
+}
+
+ 
+camera.position.copy(cameraTarget).add(cameraOffset);
+camera.lookAt(cameraTarget);
+
+  // نمایش صحنه سه‌بعدی
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
